@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HR 抽籤與分組小幫手</title>
+    <!-- 引入 Tailwind CSS (樣式) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 PapaParse (解析 CSV) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.3.2/papaparse.min.js"></script>
+    <!-- 引入 Confetti (紙屑動畫) -->
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700&display=swap');
+        body { font-family: 'Noto Sans TC', sans-serif; background-color: #f3f4f6; }
+        .slot-machine { transition: all 0.1s ease-in-out; }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <div class="max-w-5xl mx-auto">
+        <header class="mb-8 text-center">
+            <h1 class="text-3xl font-bold text-indigo-600 mb-2">HR 抽籤與分組小幫手</h1>
+            <p class="text-gray-600">快速上傳名單，公平進行抽籤與分組</p>
+        </header>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            
+            <!-- 左側：資料輸入區 -->
+            <div class="bg-white p-6 rounded-xl shadow-md">
+                <h2 class="text-xl font-semibold mb-4 flex items-center">
+                    <span class="mr-2">📁</span> 資料來源
+                </h2>
+                <div class="mb-4">
+                    <label class="block text-sm font-medium text-gray-700 mb-1">上傳 CSV</label>
+                    <input type="file" id="csvFile" accept=".csv" class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100 cursor-pointer"/>
+                </div>
+                <div class="mb-4">
+                    <label class="block text-sm font-medium text-gray-700 mb-1">或 手動輸入姓名 (一行一個)</label>
+                    <textarea id="nameInput" rows="10" class="w-full p-2 border border-gray-300 rounded-md focus:ring-indigo-500 focus:border-indigo-500" placeholder="王小明&#10;李小華&#10;陳大同"></textarea>
+                </div>
+                <div class="text-sm text-gray-500">
+                    目前總人數：<span id="memberCount" class="font-bold text-indigo-600">0</span>
+                </div>
+            </div>
+
+            <!-- 右側：功能區 -->
+            <div class="md:col-span-2 space-y-6">
+                
+                <!-- 標籤切換 -->
+                <div class="flex space-x-2 bg-gray-200 p-1 rounded-lg">
+                    <button onclick="switchTab('draw')" id="btnTabDraw" class="flex-1 py-2 rounded-md bg-white shadow-sm font-medium">🎁 獎品抽籤</button>
+                    <button onclick="switchTab('group')" id="btnTabGroup" class="flex-1 py-2 rounded-md font-medium">👥 隨機分組</button>
+                </div>
+
+                <!-- 功能 A: 抽籤 -->
+                <div id="tabDraw" class="bg-white p-8 rounded-xl shadow-md text-center">
+                    <div class="mb-6">
+                        <label class="inline-flex items-center cursor-pointer">
+                            <input type="checkbox" id="allowRepeat" class="sr-only peer">
+                            <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
+                            <span class="ml-3 text-sm font-medium text-gray-700">可重複抽中同一個人</span>
+                        </label>
+                    </div>
+
+                    <div id="displayArea" class="h-32 flex items-center justify-center border-4 border-dashed border-indigo-100 rounded-lg mb-6">
+                        <span id="winnerDisplay" class="text-5xl font-bold text-indigo-600">準備抽獎</span>
+                    </div>
+
+                    <button onclick="startLottery()" id="drawBtn" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-6 rounded-lg transition text-lg">
+                        開始抽籤！
+                    </button>
+
+                    <div class="mt-8 text-left">
+                        <h3 class="font-bold text-gray-700 mb-2">中獎紀錄：</h3>
+                        <ul id="history" class="text-gray-600 list-disc list-inside bg-gray-50 p-4 rounded-md min-h-[50px]"></ul>
+                    </div>
+                </div>
+
+                <!-- 功能 B: 分組 -->
+                <div id="tabGroup" class="hidden bg-white p-8 rounded-xl shadow-md">
+                    <div class="flex items-center space-x-4 mb-6">
+                        <label class="font-medium">設定：每組抽</label>
+                        <input type="number" id="groupSize" value="3" min="1" class="w-20 p-2 border rounded-md text-center">
+                        <label class="font-medium">人</label>
+                        <button onclick="startGrouping()" class="bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-2 px-6 rounded-lg transition">
+                            執行分組
+                        </button>
+                    </div>
+
+                    <div id="groupResult" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <!-- 分組結果會顯示在這裡 -->
+                        <div class="text-gray-400 text-center col-span-full py-10">尚未進行分組</div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let participants = [];
+        let winnersHistory = [];
+
+        // 監聽輸入變化
+        const nameInput = document.getElementById('nameInput');
+        const csvFile = document.getElementById('csvFile');
+        const memberCountDisplay = document.getElementById('memberCount');
+
+        nameInput.addEventListener('input', updateCount);
+        
+        // CSV 解析
+        csvFile.addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (file) {
+                Papa.parse(file, {
+                    complete: function(results) {
+                        // 讀取 CSV 第一欄的所有內容，過濾空值
+                        const names = results.data.map(row => row[0]).filter(n => n && n.trim() !== "");
+                        nameInput.value = names.join('\n');
+                        updateCount();
+                    }
+                });
+            }
+        });
+
+        function updateCount() {
+            participants = nameInput.value.split('\n').map(n => n.trim()).filter(n => n !== "");
+            memberCountDisplay.innerText = participants.length;
+        }
+
+        // 頁籤切換
+        function switchTab(tab) {
+            const tabDraw = document.getElementById('tabDraw');
+            const tabGroup = document.getElementById('tabGroup');
+            const btnDraw = document.getElementById('btnTabDraw');
+            const btnGroup = document.getElementById('btnTabGroup');
+
+            if (tab === 'draw') {
+                tabDraw.classList.remove('hidden');
+                tabGroup.classList.add('hidden');
+                btnDraw.classList.add('bg-white', 'shadow-sm');
+                btnGroup.classList.remove('bg-white', 'shadow-sm');
+            } else {
+                tabGroup.classList.remove('hidden');
+                tabDraw.classList.add('hidden');
+                btnGroup.classList.add('bg-white', 'shadow-sm');
+                btnDraw.classList.remove('bg-white', 'shadow-sm');
+            }
+        }
+
+        // 抽籤邏輯
+        let isDrawing = false;
+        function startLottery() {
+            if (isDrawing || participants.length === 0) {
+                if (participants.length === 0) alert("請先輸入名單！");
+                return;
+            }
+
+            const allowRepeat = document.getElementById('allowRepeat').checked;
+            const display = document.getElementById('winnerDisplay');
+            const drawBtn = document.getElementById('drawBtn');
+            
+            isDrawing = true;
+            drawBtn.disabled = true;
+            drawBtn.innerText = "抽取中...";
+
+            let counter = 0;
+            const duration = 20; // 動畫次數
+            const interval = setInterval(() => {
+                const tempIndex = Math.floor(Math.random() * participants.length);
+                display.innerText = participants[tempIndex];
+                counter++;
+
+                if (counter > duration) {
+                    clearInterval(interval);
+                    
+                    // 最終抽籤結果
+                    const winnerIndex = Math.floor(Math.random() * participants.length);
+                    const winner = participants[winnerIndex];
+                    
+                    display.innerText = winner;
+                    display.classList.add('scale-110', 'text-red-500');
+                    setTimeout(() => display.classList.remove('scale-110', 'text-red-500'), 500);
+
+                    // 灑花
+                    confetti({
+                        particleCount: 150,
+                        spread: 70,
+                        origin: { y: 0.6 }
+                    });
+
+                    // 紀錄
+                    winnersHistory.push(winner);
+                    const historyList = document.getElementById('history');
+                    const li = document.createElement('li');
+                    li.innerText = `第 ${winnersHistory.length} 位中獎者: ${winner}`;
+                    historyList.prepend(li);
+
+                    // 如果不可重複，從名單移除
+                    if (!allowRepeat) {
+                        participants.splice(winnerIndex, 1);
+                        nameInput.value = participants.join('\n');
+                        updateCount();
+                    }
+
+                    isDrawing = false;
+                    drawBtn.disabled = false;
+                    drawBtn.innerText = "再次抽籤！";
+                }
+            }, 100);
+        }
+
+        // 分組邏輯
+        function startGrouping() {
+            updateCount();
+            if (participants.length === 0) {
+                alert("請先輸入名單！");
+                return;
+            }
+
+            const size = parseInt(document.getElementById('groupSize').value);
+            if (isNaN(size) || size < 1) {
+                alert("請輸入有效的每組人數");
+                return;
+            }
+
+            // 洗牌演算法 (Fisher-Yates)
+            let shuffled = [...participants];
+            for (let i = shuffled.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+            }
+
+            // 分割陣列
+            const resultArea = document.getElementById('groupResult');
+            resultArea.innerHTML = "";
+
+            for (let i = 0; i < shuffled.length; i += size) {
+                const groupMembers = shuffled.slice(i, i + size);
+                const groupDiv = document.createElement('div');
+                groupDiv.className = "bg-indigo-50 border border-indigo-100 p-4 rounded-lg";
+                
+                const title = document.createElement('h4');
+                title.className = "font-bold text-indigo-800 mb-2 border-b border-indigo-200 pb-1";
+                title.innerText = `第 ${Math.floor(i/size) + 1} 組 (${groupMembers.length}人)`;
+                
+                const list = document.createElement('div');
+                list.className = "flex flex-wrap gap-2";
+                groupMembers.forEach(m => {
+                    const span = document.createElement('span');
+                    span.className = "bg-white px-2 py-1 rounded shadow-sm text-sm";
+                    span.innerText = m;
+                    list.appendChild(span);
+                });
+
+                groupDiv.appendChild(title);
+                groupDiv.appendChild(list);
+                resultArea.appendChild(groupDiv);
+            }
+        }
+    </script>
+</body>
+</html>
